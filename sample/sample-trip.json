@@ -1,0 +1,40 @@
+{
+  "format": "trip-planner-v1",
+  "trip": {
+    "title": "샘플 - 샌프란시스코 하루 여행",
+    "country": "미국",
+    "city": "San Francisco",
+    "start_date": "2027-05-01",
+    "end_date": "2027-05-02",
+    "currency": "USD",
+    "timezone": "America/Los_Angeles",
+    "traveler_count": 4,
+    "day_start_time": "09:00",
+    "memo": "샘플 데이터입니다. 실제 예약 정보가 아닙니다."
+  },
+  "days": [
+    {
+      "date": "2027-05-01",
+      "title": "시내 걷기",
+      "items": [
+        { "title": "호텔 출발", "category": "hotel", "start_time": "09:00", "duration_minutes": 15, "is_time_fixed": true, "is_order_fixed": true, "latitude": 37.7880, "longitude": -122.4075, "address": "Union Square 주변 (예시)" },
+        { "title": "SF 현대미술관 (SFMOMA)", "category": "sight", "duration_minutes": 120, "transport_mode": "walk", "latitude": 37.7857, "longitude": -122.4011, "open_time": "10:00", "close_time": "17:00", "reservation_required": true, "reservation_status": "todo", "estimated_cost": 30, "currency": "USD", "url": "https://www.sfmoma.org" },
+        { "title": "유니언 스퀘어", "category": "sight", "duration_minutes": 30, "transport_mode": "walk", "latitude": 37.7880, "longitude": -122.4074 },
+        { "title": "점심 (예약)", "category": "food", "start_time": "12:30", "duration_minutes": 60, "is_time_fixed": true, "transport_mode": "walk", "latitude": 37.7869, "longitude": -122.4058, "reservation_required": true, "reservation_status": "done" },
+        { "title": "페리 빌딩 마켓플레이스", "category": "shopping", "duration_minutes": 60, "transport_mode": "car", "latitude": 37.7955, "longitude": -122.3937,
+          "parking": { "name": "페리빌딩 근처 주차장 (예시)", "latitude": 37.7949, "longitude": -122.3953, "hourly_fee": 8, "daily_max_fee": 40, "currency": "USD", "walk_minutes": 5, "caution": "차 안에 물건을 보이게 두지 않기" } },
+        { "title": "피셔맨스 워프", "category": "sight", "duration_minutes": 90, "transport_mode": "car", "latitude": 37.8080, "longitude": -122.4177 },
+        { "title": "호텔 휴식", "category": "rest", "duration_minutes": 60 }
+      ]
+    },
+    {
+      "date": "2027-05-02",
+      "items": [
+        { "title": "금문교 전망대", "category": "sight", "duration_minutes": 60, "transport_mode": "car", "latitude": 37.8077, "longitude": -122.4750 }
+      ]
+    }
+  ],
+  "unscheduled": [
+    { "title": "가보고 싶은 곳: 롬바드 스트리트", "category": "sight", "latitude": 37.8021, "longitude": -122.4187 }
+  ]
+}

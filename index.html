@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F766E">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://nominatim.openstreetmap.org https://routing.openstreetmap.de https://maps.googleapis.com; font-src 'self' https://fonts.gstatic.com; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>여행 플래너</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=100">
+<link rel="stylesheet" href="css/app.css?v=100">
+</head>
+<body>
+<div id="app" aria-live="polite"><div class="empty">불러오는 중…</div></div>
+<div id="print"></div>
+<script src="js/config.js?v=100"></script>
+<script src="vendor/leaflet/leaflet.js?v=100"></script>
+<script src="vendor/Sortable.min.js?v=100"></script>
+<script src="vendor/supabase.js?v=100"></script>
+<script type="module" src="js/app.js?v=100"></script>
+</body>
+</html>
