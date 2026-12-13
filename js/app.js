@@ -70,6 +70,11 @@ const modeOptions = cur => Object.entries(MODES).map(([k, m]) => opt(k, m.icon +
 async function boot() {
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('online', onOnline); window.addEventListener('offline', () => { S.offline = true; renderOfflineBar(); });
+  CFG.SUPABASE_URL = normalizeSupabaseUrl(CFG.SUPABASE_URL);
+  CFG.SUPABASE_ANON_KEY = String(CFG.SUPABASE_ANON_KEY || '').trim();
+  if (/^https:\/\/abcdefgh\.supabase\.co$|^https:\/\/xxxx\.supabase\.co$/.test(CFG.SUPABASE_URL) || /여기에/.test(CFG.SUPABASE_ANON_KEY)) {
+    $app.innerHTML = '<div class="auth"><h1>설정 확인 필요</h1><p>js/config.js 에 안내서의 <b>예시 값</b>이 그대로 들어 있습니다. Supabase 프로젝트의 실제 Project URL과 publishable(anon) 키로 바꿔 주세요.</p></div>'; return;
+  }
   try {
     S.store = CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase ? new SupabaseStore(CFG) : new LocalStore();
     const r = await S.store.init(); S.user = r.user;
@@ -79,6 +84,15 @@ async function boot() {
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', debounce(() => S.map?.resize(), 200));
   route();
+}
+// 붙여 넣은 주소 정리: 끝의 /, /rest/v1 같은 경로, 대시보드 주소를 프로젝트 주소로 바꿈
+export function normalizeSupabaseUrl(u) {
+  let s = String(u || '').trim().replace(/^['"]|['"]$/g, '');
+  if (!s) return '';
+  const dash = /supabase\.com\/dashboard\/project\/([a-z0-9]{10,40})/i.exec(s);
+  if (dash) return 'https://' + dash[1].toLowerCase() + '.supabase.co';
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  try { const x = new URL(s); return x.protocol + '//' + x.host; } catch { return s.replace(/\/+$/, ''); }
 }
 async function onOnline() {
   S.offline = false; renderOfflineBar(); S.router?.clearFailed();

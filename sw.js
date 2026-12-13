@@ -1,9 +1,9 @@
 // 서비스 워커: 앱 화면 파일만 저장해서 오프라인에서도 열리게 함
 // 지도 타일·검색·경로·Supabase 데이터는 저장하지 않음(이용약관 및 개인정보 보호)
-const CACHE = 'trip-planner-v100';
-const SHELL = ['./', 'index.html', 'css/app.css?v=100', 'js/config.js?v=100', 'js/app.js?v=100', 'js/util.js', 'js/schedule.js', 'js/optimize.js', 'js/geo.js', 'js/store.js',
-  'js/importexport.js', 'js/map/leaflet-view.js', 'js/map/google-view.js', 'vendor/leaflet/leaflet.js?v=100', 'vendor/leaflet/leaflet.css?v=100',
-  'vendor/Sortable.min.js?v=100', 'vendor/supabase.js?v=100', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'trip-planner-v101';
+const SHELL = ['./', 'index.html', 'css/app.css?v=101', 'js/config.js?v=101', 'js/app.js?v=101', 'js/util.js', 'js/schedule.js', 'js/optimize.js', 'js/geo.js', 'js/store.js',
+  'js/importexport.js', 'js/map/leaflet-view.js', 'js/map/google-view.js', 'vendor/leaflet/leaflet.js?v=101', 'vendor/leaflet/leaflet.css?v=101',
+  'vendor/Sortable.min.js?v=101', 'vendor/supabase.js?v=101', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
