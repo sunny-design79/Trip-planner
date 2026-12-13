@@ -180,13 +180,14 @@ const isNetErr = e => (typeof navigator !== 'undefined' && navigator.onLine === 
 export class SupabaseStore {
   constructor(cfg) {
     this.mode = 'supabase';
+    this.recovering = /type=recovery/.test(location.hash);
     this.sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
     this.user = null; this.onConflict = () => {}; this.onFlush = () => {};
   }
   async init() {
     const { data } = await this.sb.auth.getSession();
     this.user = data.session?.user || null;
-    this.sb.auth.onAuthStateChange((_e, s) => { this.user = s?.user || null; });
+    this.sb.auth.onAuthStateChange((e, s) => { this.user = s?.user || null; if (e === 'PASSWORD_RECOVERY') { this.recovering = true; this.onRecovery?.(); } });
     if (this.user) { let name = null; try { const p = await this.sb.from('profiles').select('display_name').eq('id', this.user.id).maybeSingle(); name = p.data?.display_name; } catch { /* 오프라인 */ } this.user.name = name || this.user.email; }
     return { user: this.user };
   }
@@ -197,6 +198,8 @@ export class SupabaseStore {
     if (error) throw error; return data;
   }
   async magicLink(email) { const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } }); if (error) throw error; }
+  async resetPassword(email) { const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }); if (error) throw error; }
+  async updatePassword(pw) { const { error } = await this.sb.auth.updateUser({ password: pw }); if (error) throw error; this.recovering = false; }
   async signOut() { await this.sb.auth.signOut(); await kv.del('outbox'); for (const k of (await kv.get('cachekeys')) || []) await kv.del(k); await kv.del('cachekeys'); }
   async updateProfile(name) { const { error } = await this.sb.from('profiles').update({ display_name: name }).eq('id', this.user.id); if (error) throw error; }
   async cacheSet(k, v) { await kv.set(k, v); const keys = new Set((await kv.get('cachekeys')) || []); keys.add(k); await kv.set('cachekeys', [...keys]); }

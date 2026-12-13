@@ -78,6 +78,8 @@ async function boot() {
   try {
     S.store = CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase ? new SupabaseStore(CFG) : new LocalStore();
     const r = await S.store.init(); S.user = r.user;
+    S.store.onRecovery = () => newPasswordForm();
+    if (S.store.recovering) newPasswordForm();
   } catch (e) { $app.innerHTML = `<div class="auth"><h1>시작 오류</h1><p>${esc(errMsg(e))}</p></div>`; return; }
   const join = new URLSearchParams(location.search).get('join');
   if (join) sessionStorage.setItem('pendingJoin', join.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8));
@@ -114,10 +116,14 @@ function renderAuth() {
     <div class="tabs" role="tablist"><button class="on" data-t="in">로그인</button><button data-t="up">회원가입</button><button data-t="link">메일 링크</button></div>
     <form id="authf">
       <label class="field" data-for="up"><span>이름(가족에게 보일 이름)</span><input name="name" maxlength="40" autocomplete="nickname"></label>
-      <label class="field"><span>이메일</span><input name="email" type="email" required autocomplete="email"></label>
-      <label class="field" data-for="in up"><span>비밀번호 (8자 이상)</span><input name="pw" type="password" minlength="8" autocomplete="current-password"></label>
+      <label class="field"><span>이메일</span><input name="email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email"></label>
+      <label class="field" data-for="in up"><span>비밀번호 (8자 이상)</span>
+        <span style="display:flex;gap:6px"><input name="pw" type="password" minlength="8" autocomplete="current-password" autocapitalize="none" spellcheck="false" style="flex:1">
+        <button type="button" class="btn soft sm" id="pwshow" style="min-height:44px" aria-label="비밀번호 보기">👁 보기</button></span></label>
       <button class="btn" style="width:100%;margin-top:8px" type="submit">로그인</button>
-    </form><p class="note" id="authmsg"></p></div>`;
+    </form><p class="note" id="authmsg"></p>
+    <button class="btn ghost sm" id="pwreset" style="width:100%;margin-top:6px">비밀번호를 잊었어요 (재설정 메일 받기)</button>
+    <p class="note">휴대폰 Chrome이 예전에 저장한 비밀번호를 자동으로 채울 수 있습니다(같은 github.io 주소의 다른 앱 비밀번호 포함). 👁 보기로 실제 입력된 값을 확인하세요.</p></div>`;
   let mode = 'in';
   const f = $app.querySelector('#authf'), sub = f.querySelector('[type=submit]');
   const sync = () => {
@@ -125,17 +131,38 @@ function renderAuth() {
     f.querySelectorAll('[data-for]').forEach(x => x.classList.toggle('hidden', !x.dataset.for.split(' ').includes(mode)));
     sub.textContent = { in: '로그인', up: '가입하기', link: '로그인 링크 받기' }[mode];
     f.pw.required = mode !== 'link';
+    f.pw.autocomplete = mode === 'up' ? 'new-password' : 'current-password';
+  };
+  $app.querySelector('#pwshow').onclick = e => { const show = f.pw.type === 'password'; f.pw.type = show ? 'text' : 'password'; e.target.textContent = show ? '🙈 숨김' : '👁 보기'; };
+  $app.querySelector('#pwreset').onclick = async () => {
+    const msg = $app.querySelector('#authmsg'), email = f.email.value.trim().toLowerCase();
+    if (!email) { msg.textContent = '먼저 이메일을 입력하세요.'; f.email.focus(); return; }
+    try { await S.store.resetPassword(email); msg.textContent = '비밀번호 재설정 메일을 보냈습니다. 이 휴대폰에서 메일의 링크를 누르면 새 비밀번호를 정하는 창이 나옵니다.'; }
+    catch (err) { msg.textContent = errMsg(err); }
   };
   $app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { mode = b.dataset.t; sync(); });
   sync();
   f.onsubmit = async e => {
     e.preventDefault(); sub.disabled = true; const msg = $app.querySelector('#authmsg');
     try {
-      if (mode === 'in') { const r = await S.store.signIn(f.email.value.trim(), f.pw.value); S.user = r.user; route(); }
-      else if (mode === 'up') { const r = await S.store.signUp(f.email.value.trim(), f.pw.value, f.name.value.trim()); if (r.session) { const x = await S.store.init(); S.user = x.user; route(); } else msg.textContent = '확인 메일을 보냈습니다. 메일의 링크를 누른 뒤 로그인하세요.'; }
-      else { await S.store.magicLink(f.email.value.trim()); msg.textContent = '로그인 링크를 메일로 보냈습니다. 이 휴대폰에서 메일을 열어 링크를 누르세요.'; }
-    } catch (err) { msg.textContent = errMsg(err); } finally { sub.disabled = false; }
+      const email = f.email.value.trim().toLowerCase();
+      if (mode === 'in') { const r = await S.store.signIn(email, f.pw.value); S.user = r.user; route(); }
+      else if (mode === 'up') { const r = await S.store.signUp(email, f.pw.value, f.name.value.trim()); if (r.session) { const x = await S.store.init(); S.user = x.user; route(); } else msg.textContent = '확인 메일을 보냈습니다. 메일의 링크를 누른 뒤 로그인하세요.'; }
+      else { await S.store.magicLink(email); msg.textContent = '로그인 링크를 메일로 보냈습니다. 이 휴대폰에서 메일을 열어 링크를 누르세요.'; }
+    } catch (err) {
+      msg.textContent = /invalid login credentials/i.test(String(err?.message)) ? '이메일 또는 비밀번호가 맞지 않습니다. 👁 보기로 입력값을 확인하거나, 아래 "비밀번호를 잊었어요"로 새 비밀번호를 정하세요.'
+        : /email not confirmed/i.test(String(err?.message)) ? '아직 메일 확인을 하지 않았습니다. 가입할 때 받은 메일의 링크를 먼저 누르세요.' : errMsg(err);
+    } finally { sub.disabled = false; }
   };
+}
+// 재설정 메일 링크로 들어왔을 때 새 비밀번호 정하기
+function newPasswordForm() {
+  modal({ title: '새 비밀번호 정하기', body: `<label class="field"><span>새 비밀번호 (8자 이상)</span><input id="np" type="text" minlength="8" autocomplete="new-password" autocapitalize="none" spellcheck="false"></label>
+    <p class="note">보이는 글자 그대로 저장됩니다. 저장한 뒤 휴대폰과 PC 모두 이 비밀번호로 로그인하세요.</p>`,
+    foot: '<button class="btn" data-ok>저장</button>', onMount: (el, m) => el.querySelector('[data-ok]').onclick = async () => {
+      const v = el.querySelector('#np').value; if (v.length < 8) return toast('8자 이상 입력하세요');
+      try { await S.store.updatePassword(v); m.close(); toast('새 비밀번호를 저장했습니다'); } catch (e) { toast(errMsg(e)); }
+    } });
 }
 
 // ---------------------------------------------------------------- 여행 목록
@@ -526,6 +553,7 @@ function renderList() {
       ${items.length ? summaryHtml(r.totals) : ''}
       ${r.dayWarnings.map(w => `<div class="day-warn">⚠ ${esc(w.text)}</div>`).join('')}
       <div class="toolbar">${ed ? `<button class="btn sm ${S.edit ? '' : 'soft'}" data-tool="edit">${S.edit ? '✓ 편집 끝' : '↕ 순서 편집'}</button><button class="btn soft sm" data-tool="opt">✨ 동선 최적화</button>` : ''}
+        ${ed && items.some(i => !hasLoc(i) && i.address) ? `<button class="btn sm" data-tool="geocode">📍 주소로 위치 찾기 (${items.filter(i => !hasLoc(i) && i.address).length})</button>` : ''}
         <button class="btn soft sm" data-tool="gmaps">🧭 하루 경로 길찾기</button>
         ${ed ? `<button class="btn soft sm" data-tool="undo" ${S.undo.length ? '' : 'disabled'} aria-label="실행 취소">↶</button><button class="btn soft sm" data-tool="redo" ${S.redo.length ? '' : 'disabled'} aria-label="다시 실행">↷</button>` : ''}</div>
       ${S.edit ? '<p class="note">카드를 길게 누른 채 끌어서 옮기거나 ▲▼ 버튼을 누르세요. 바꾸면 지도·번호·거리·시간이 바로 바뀌고 자동 저장됩니다.</p>' : ''}
@@ -546,7 +574,7 @@ function renderList() {
   el.querySelectorAll('[data-up]').forEach(b => b.onclick = () => moveBy(b.dataset.up, -1));
   el.querySelectorAll('[data-down]').forEach(b => b.onclick = () => moveBy(b.dataset.down, 1));
   el.querySelector('[data-dayset]')?.addEventListener('click', () => daySettings(dayById(S.dayKey)));
-  el.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => ({ edit: () => { S.edit = !S.edit; renderList(); }, opt: optimizeSheet, gmaps: dayDirections, undo: undoOp, redo: redoOp })[b.dataset.tool]());
+  el.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => ({ edit: () => { S.edit = !S.edit; renderList(); }, opt: optimizeSheet, gmaps: dayDirections, geocode: () => geocodeDay(S.dayKey), undo: undoOp, redo: redoOp })[b.dataset.tool]());
 }
 function renderMap() {
   if (!S.map) return;
@@ -720,6 +748,31 @@ function dayDirections() {
   if (links.length === 1) { window.open(links[0], '_blank', 'noopener'); return; }
   modal({ title: '하루 경로 길찾기', body: `<p class="note">Google 지도 링크는 경유지를 9곳까지만 넣을 수 있어 ${links.length}개로 나눴습니다. 차례대로 여세요. 이동수단은 두 번째 장소의 수단(${MODES[mode].label})을 씁니다.</p>
     ${links.map((u, i) => `<a class="btn ghost" style="width:100%;margin:6px 0" target="_blank" rel="noopener" href="${esc(u)}">🧭 경로 ${i + 1} / ${links.length}</a>`).join('')}` });
+}
+
+// 주소만 있고 좌표가 없는 일정(기존 앱에서 가져온 것 등)에 위치 넣기
+async function geocodeDay(dayId) {
+  const list = dayItems(dayId).filter(i => !hasLoc(i) && i.address);
+  if (!list.length) return;
+  if (S.offline) return toast('오프라인에서는 위치를 찾을 수 없습니다');
+  if (!await ask(`주소가 있는 일정 ${list.length}개의 위치를 찾습니다 (약 ${Math.ceil(list.length * 1.2)}초).\n첫 번째 검색 결과를 쓰므로 틀릴 수 있습니다. 끝난 뒤 지도에서 확인하고, 틀리면 일정 ⋯ → 상세 → 위치 바꾸기로 고치세요.`, '위치 찾기')) return;
+  pushUndo('주소로 위치 찾기');
+  let ok = 0; const fail = [];
+  for (const [k, it] of list.entries()) {
+    toast(`위치 찾는 중 ${k + 1}/${list.length}: ${it.title}`, 4000);
+    try {
+      let r = (await S.geo.search(it.address, {}))[0];
+      if (!r) r = (await S.geo.search(it.title, { bounds: S.map.bounds?.() }))[0];
+      if (!r) { fail.push(it.title); continue; }
+      const cur = S.b.items.find(x => x.id === it.id);
+      S.lastOwnWrite = Date.now();
+      const saved = await S.store.updateItem({ ...cur, trip_id: S.b.trip.id, latitude: r.latitude, longitude: r.longitude });
+      Object.assign(cur, saved); markSaved([saved]); ok++;
+      renderSoon();
+    } catch (e) { fail.push(it.title); if (e.status === 429) break; }
+  }
+  render(); fitDay(); ensureRoutes(); persistTimesSoon([dayId]);
+  modal({ title: '위치 찾기 결과', body: `<p>${ok}개 찾음${fail.length ? `, ${fail.length}개 못 찾음` : ''}.</p>${fail.length ? `<p class="note">못 찾은 일정: ${fail.map(esc).join(', ')}<br>일정 ⋯ → 상세 → "📍 위치 찾기"로 직접 검색하거나, 위치가 필요 없으면 그대로 두세요.</p>` : ''}<p class="note">지도에서 번호 위치가 맞는지 꼭 확인하세요.</p>` });
 }
 
 // ---------------------------------------------------------------- 일정 저장
@@ -1089,6 +1142,10 @@ function importFlow(bundle) {
 }
 async function runImport(v, b, dupMode) {
   const plan = planImport(v, b); let n = 0;
+  for (const d of v.days) {
+    const day = b.days.find(x => x.day_date === d.date);
+    if (day && d.title && !day.title) { try { Object.assign(day, await S.store.updateDay({ id: day.id, title: d.title, start_time: day.start_time || null })); } catch { /* 제목은 선택 */ } }
+  }
   const parkingMap = new Map();
   const counters = new Map();
   for (const r of plan.rows) {

@@ -70,33 +70,65 @@ function normItem(raw, where, errors, warnings) {
   return it;
 }
 
-// 기존 가족여행 앱(v2.x) 백업 → 표준 형식
+// 기존 가족여행 앱(v2.x) 파일 → 표준 형식
+//  - family-us-trip-backup-v1 (전체 백업), family-us-trip-itinerary-v2 (일정 내보내기) 모두 지원
+const RES_MAP = { '확정': ['done', true], '완료': ['done', true], '필요': ['todo', true], '권장': ['todo', true], '확인 필요': ['todo', true], '요청': ['requested', true] };
+const NO_PARKING = /^([-—–·.]|없음|해당\s*없음|불필요|n\/a)?$/i;
+export function guessCategory(title) {
+  const t = String(title || '');
+  if (/공항|airport|입국|출국|탑승/i.test(t)) return 'airport';
+  if (/체크인|체크아웃|호텔|숙소|리조트|inn|hotel|lodge/i.test(t)) return 'hotel';
+  if (/주차/.test(t)) return 'parking';
+  if (/카페|커피|cafe|coffee/i.test(t)) return 'cafe';
+  if (/아침|점심|저녁|식사|브런치|레스토랑|맛집|버거|restaurant/i.test(t)) return 'food';
+  if (/쇼핑|아울렛|마켓|몰|outlet|mall|market/i.test(t)) return 'shopping';
+  if (/렌터카|이동|출발|복귀|드라이브|주유|반납|인수/.test(t)) return 'move';
+  if (/휴식|자유시간|취침/.test(t)) return 'rest';
+  if (/역|터미널|station/i.test(t)) return 'station';
+  return 'sight';
+}
 export function convertLegacy(json) {
   const items = Array.isArray(json.items) ? json.items : [];
-  const sched = items.filter(x => x && x.kind === 'schedule' && x.day);
-  const dates = sched.map(x => x.day).filter(isDate).sort();
-  const byDay = new Map();
+  const sched = items.filter(x => x && (x.kind === 'schedule' || !x.kind) && isDate(x.day) && x.title && !x.private);
+  const dates = sched.map(x => x.day).sort();
+  const byDay = new Map(), themes = new Map();
   for (const x of sched) {
     if (!byDay.has(x.day)) byDay.set(x.day, []);
-    const memo = [x.details, x.parking && ('주차: ' + x.parking), x.reservation && ('예약: ' + x.reservation)].filter(Boolean).join('\n');
-    const dur = x.time_local && x.time_end ? Math.max(0, timeToMin(x.time_end) - timeToMin(x.time_local)) : 60;
-    byDay.get(x.day).push({ title: x.title, category: 'sight', start_time: x.time_local ? String(x.time_local).slice(0, 5) : null, end_time: x.time_end ? String(x.time_end).slice(0, 5) : null,
-      duration_minutes: dur, is_time_fixed: !!x.time_local, address: x.address || x.city || null, memo: memo || null,
-      reservation_required: !!x.reservation, reservation_status: x.reservation ? (x.state === 'confirmed' ? 'done' : 'todo') : 'none' });
+    if (x.day_theme && !themes.has(x.day)) themes.set(x.day, String(x.day_theme).slice(0, 100));
+    const resText = String(x.reservation || '').trim();
+    const [status, required] = RES_MAP[resText] || ['none', false];
+    const st = x.time_local ? String(x.time_local).slice(0, 5) : null, et = x.time_end ? String(x.time_end).slice(0, 5) : null;
+    const memo = [x.details, resText && resText !== '불필요' && !RES_MAP[resText] ? '예약: ' + resText : null, !x.address && x.city ? '도시: ' + x.city : null].filter(Boolean).join('\n');
+    const park = String(x.parking || '').trim();
+    byDay.get(x.day).push({ title: x.title, category: guessCategory(x.title), start_time: st, end_time: et,
+      duration_minutes: st && et && timeToMin(et) > timeToMin(st) ? timeToMin(et) - timeToMin(st) : null,
+      is_time_fixed: !!st, address: x.address || null, memo: memo || null, transport_mode: 'car',
+      reservation_required: required, reservation_status: x.state === 'confirmed' && required ? 'done' : status,
+      parking: park && !NO_PARKING.test(park) ? { name: park.slice(0, 200) } : undefined });
   }
-  for (const list of byDay.values()) list.sort((a, b) => (a.start_time || '99').localeCompare(b.start_time || '99'));
+  // 끝 시간이 없으면 다음 일정 시작까지(없으면 30분)
+  for (const list of byDay.values()) {
+    list.sort((a, b) => (a.start_time || '99').localeCompare(b.start_time || '99'));
+    list.forEach((it, i) => {
+      if (it.duration_minutes != null) return;
+      const nx = list[i + 1];
+      it.duration_minutes = it.start_time && nx?.start_time ? Math.max(0, Math.min(240, timeToMin(nx.start_time) - timeToMin(it.start_time))) : 30;
+    });
+  }
   const skipped = items.length - sched.length;
+  const start = isDate(json.start_date) ? json.start_date : dates[0], end = isDate(json.end_date) ? json.end_date : dates[dates.length - 1];
   return {
-    converted: { format: FORMAT, trip: { title: '가져온 여행', start_date: dates[0], end_date: dates[dates.length - 1], currency: 'USD', timezone: 'America/Los_Angeles' },
-      days: [...byDay.keys()].sort().map(d => ({ date: d, items: byDay.get(d) })) },
-    note: `기존 앱 백업에서 일정 ${sched.length}개를 변환했습니다. 위치(좌표)는 없으니 일정마다 "위치 찾기"로 지정하세요.` + (skipped ? ` 항공·호텔·체크리스트 등 ${skipped}개는 2단계에서 가져올 수 있습니다(이번에는 건너뜀).` : '')
+    converted: { format: FORMAT, trip: { title: String(json.title || '가져온 여행').slice(0, 100), start_date: start, end_date: end, currency: 'USD', timezone: 'America/Los_Angeles' },
+      days: [...byDay.keys()].sort().map(d => ({ date: d, title: themes.get(d) || null, items: byDay.get(d) })) },
+    note: `기존 가족여행 앱 파일에서 일정 ${sched.length}개를 변환했습니다. 시간은 🔒 시간 고정, 예약(확정/필요/권장)과 주차 메모, 날짜별 테마를 그대로 옮깁니다. 기존 앱에는 좌표가 없어 지도에는 아직 안 나옵니다. 가져온 뒤 날짜마다 "📍 주소로 위치 찾기"를 누르세요.` + (skipped ? ` (일정이 아닌 항목·비공개 항목 ${skipped}개는 건너뜀)` : '')
   };
 }
 
 export function validateImport(json) {
   const errors = [], warnings = [];
   let note = null;
-  if (json && json.format === 'family-us-trip-backup-v1') { const c = convertLegacy(json); json = c.converted; note = c.note; }
+  if (Array.isArray(json) && json.some(x => x && x.kind === 'schedule')) json = { format: 'family-us-trip-itinerary-v1', items: json };
+  if (json && /^family-us-trip-(backup-v1|itinerary-v\d+)$/.test(json.format || '')) { const c = convertLegacy(json); json = c.converted; note = c.note; }
   if (!json || typeof json !== 'object') return { ok: false, errors: ['JSON 파일이 아닙니다'], warnings };
   if (json.format && json.format !== FORMAT) warnings.push(`형식 이름이 "${json.format}"입니다. ${FORMAT} 형식으로 읽어 봅니다.`);
   const trip = json.trip || {};
